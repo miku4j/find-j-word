@@ -3,14 +3,18 @@
 ## Project Goal
 Create a fast, keyboard-driven Terminal User Interface (TUI) to aggregate job listings from Glints and Jobstreet using account cookies to bypass anti-bot measures and access personalized results.
 
+## Agent Instructions
+- **Update this file:** Every time progress is made or the plan changes, update the relevant sections (Roadmap, Notes, etc.) in this file.
+- **Maintain State:** Use this file as the source of truth for current project status and technical decisions.
+
 ## Tech Stack
 - **Language:** Go
 - **TUI Framework:** [Bubble Tea](https://github.com/charmbracelet/bubbletea)
-- **Scraping:** [Colly](https://github.com/gocolly/colly) (HTTP) or [Playwright-go](https://github.com/playwright-community/playwright-go) (Browser-based if needed)
+- **Scraping:** [Colly](https://github.com/gocolly/colly) (HTTP) or standard `net/http` for API calls.
 - **Database:** SQLite (CGO-free via `modernc.org/sqlite`) for tracking seen/applied jobs.
 
 ## Roadmap
-1. [ ] **Research Phase:**
+1. [x] **Research Phase:**
     - Identify internal JSON/GraphQL endpoints for Glints and Jobstreet.
     - Test cookie injection via `curl` or simple Go script.
 2. [ ] **Scraper Engine:**
@@ -32,3 +36,12 @@ Create a fast, keyboard-driven Terminal User Interface (TUI) to aggregate job li
 ## Notes
 - Use cookies to mimic authenticated browser sessions.
 - Prioritize API/JSON endpoints over HTML parsing for stability.
+- Jobstreet/SEEK uses a robust GraphQL API.
+- Glints uses a mix of HTML and `/api/graphql`.
+
+### Architectural Decisions
+- **Scraper Interface**: `Search(keyword string, filters map[string]string) ([]Job, error)`
+- **Job Model**: Includes `ID`, `Source`, `Title`, `Company`, `Location`, `Salary`, `URL`, `Description`, `Status` (new/seen/applied/ignored).
+- **Storage**: SQLite for persistence. Unique key: `Source + ExternalID/URL`.
+- **TUI**: Split view (List on left/top, Details on right/bottom). Vim-like keys (`j/k` nav, `s` search, `o` open, `a` mark applied).
+
