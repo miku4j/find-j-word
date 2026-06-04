@@ -28,6 +28,7 @@ func (g *GlintsScraper) Name() string { return "glints" }
 func (g *GlintsScraper) Search(keyword string, page int) (*models.SearchResult, error) {
 	type input struct {
 		SearchTerm          string   `json:"SearchTerm,omitempty"`
+		SortBy              string   `json:"sortBy,omitempty"`
 		CountryCode         string   `json:"CountryCode"`
 		LocationIds         []string `json:"LocationIds"`
 		PageSize            int      `json:"pageSize"`
@@ -40,6 +41,7 @@ func (g *GlintsScraper) Search(keyword string, page int) (*models.SearchResult, 
 		"variables": map[string]any{
 			"data": input{
 				SearchTerm:          keyword,
+				SortBy:              "LATEST",
 				CountryCode:         g.cfg.CountryCode,
 				LocationIds:         g.cfg.LocationIDs,
 				PageSize:            30,
@@ -61,7 +63,7 @@ func (g *GlintsScraper) Search(keyword string, page int) (*models.SearchResult, 
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36")
 	req.Header.Set("x-glints-country-code", g.cfg.CountryCode)
 	req.Header.Set("Origin", "https://glints.com")
-	ref := "https://glints.com/id/opportunities/jobs/explore?country=ID&locationId=dadb256b-8716-4fae-b7bf-f85d922d0df3&locationName=DI+Yogyakarta&lowestLocationLevel=2"
+	ref := "https://glints.com/id/opportunities/jobs/explore?country=ID&locationId=dadb256b-8716-4fae-b7bf-f85d922d0df3&locationName=DI+Yogyakarta&lowestLocationLevel=2&sortBy=LATEST"
 	if keyword != "" {
 		ref += "&keyword=" + keyword
 	}
