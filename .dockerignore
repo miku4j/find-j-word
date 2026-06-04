@@ -1,0 +1,7 @@
+.git
+.gitignore
+*.md
+flake.nix
+flake.lock
+result
+bin

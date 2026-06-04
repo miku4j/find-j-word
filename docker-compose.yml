@@ -1,0 +1,7 @@
+services:
+  find-j-word:
+    build: .
+    stdin_open: true
+    tty: true
+    volumes:
+      - ~/.config/find-j-word:/root/.config/find-j-word
