@@ -135,9 +135,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		setWidths(msg.Width)
-		m.list.SetSize(leftWidth-2, msg.Height-3)
+		m.list.SetSize(leftWidth-2, msg.Height-5)
 		m.viewport.SetWidth(rightWidth)
-		m.viewport.SetHeight(msg.Height - 5)
+		m.viewport.SetHeight(msg.Height - 4)
 		m.input.SetWidth(msg.Width - 20)
 		m.help.SetWidth(msg.Width)
 
@@ -284,26 +284,24 @@ func (m *model) updateDetail() {
 func (m model) View() tea.View {
 	switch m.state {
 	case stateLoading:
-		return m.loadingView()
+		return tea.View{Content: m.loadingString(), AltScreen: true}
 	case stateBrowse:
-		return m.browseView()
+		return tea.View{Content: m.browseString(), AltScreen: true}
 	case stateDetail:
-		return m.detailView()
+		return tea.View{Content: m.detailString(), AltScreen: true}
 	}
-	return tea.NewView("")
+	return tea.View{Content: "", AltScreen: true}
 }
 
-func (m model) loadingView() tea.View {
+func (m model) loadingString() string {
 	s := m.spinner.View() + " Loading jobs..."
-	return tea.NewView(
-		lipgloss.Place(m.width, m.height,
-			lipgloss.Center, lipgloss.Center,
-			s,
-		),
+	return lipgloss.Place(m.width, m.height,
+		lipgloss.Center, lipgloss.Center,
+		s,
 	)
 }
 
-func (m model) browseView() tea.View {
+func (m model) browseString() string {
 	var b strings.Builder
 
 	if m.searchIn {
@@ -323,7 +321,7 @@ func (m model) browseView() tea.View {
 	b.WriteString("\n")
 	b.WriteString(m.help.View(keys))
 
-	return tea.NewView(b.String())
+	return b.String()
 }
 
 func (m model) detailPane() string {
@@ -349,14 +347,14 @@ func (m model) statusBar() string {
 	return statusStyle.Render(b.String())
 }
 
-func (m model) detailView() tea.View {
+func (m model) detailString() string {
 	if m.detailJob == nil {
-		return m.browseView()
+		return m.browseString()
 	}
 	var b strings.Builder
 	b.WriteString(headerStyle.Render(" esc: Back  [o] Open in browser") + "\n")
 	b.WriteString(m.viewport.View())
-	return tea.NewView(b.String())
+	return b.String()
 }
 
 func detailSummary(job *models.Job) string {
