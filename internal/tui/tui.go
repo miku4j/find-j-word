@@ -538,5 +538,15 @@ func writeMDLine(b *strings.Builder, label, value string) {
 }
 
 func openURL(url string) {
-	exec.Command("xdg-open", url).Start()
+	cmds := [][]string{
+		{"xdg-open", url},
+		{"gio", "open", url},
+		{"sensible-browser", url},
+		{"x-www-browser", url},
+	}
+	for _, a := range cmds {
+		if err := exec.Command(a[0], a[1:]...).Start(); err == nil {
+			return
+		}
+	}
 }
