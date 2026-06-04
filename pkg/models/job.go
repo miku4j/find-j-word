@@ -24,8 +24,9 @@ type Job struct {
 	UpdatedAt       string
 	IsHot           bool
 	IsApplied       bool
-	URL             string
-	Source          string
+	URL                 string
+	Source              string
+	DescriptionMarkdown string
 }
 
 type SearchResult struct {

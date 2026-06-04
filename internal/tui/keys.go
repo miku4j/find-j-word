@@ -13,6 +13,8 @@ type keyMap struct {
 	Back    key.Binding
 	Help    key.Binding
 	Quit    key.Binding
+	ScrollDn key.Binding
+	ScrollUp key.Binding
 }
 
 func (k keyMap) ShortHelp() []key.Binding {
@@ -21,9 +23,11 @@ func (k keyMap) ShortHelp() []key.Binding {
 
 func (k keyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
-		{k.Next, k.Prev, k.Enter},
+		{k.Next, k.Prev},
+		{k.ScrollDn, k.ScrollUp},
 		{k.Search, k.NextPg, k.PrevPg},
-		{k.Open, k.Back, k.Help, k.Quit},
+		{k.Enter, k.Open, k.Back},
+		{k.Help, k.Quit},
 	}
 }
 
@@ -34,11 +38,11 @@ var keys = keyMap{
 	),
 	Prev: key.NewBinding(
 		key.WithKeys("k", "up"),
-		key.WithHelp("k/↑", "previous job"),
+		key.WithHelp("k/↑", "prev job"),
 	),
 	Enter: key.NewBinding(
 		key.WithKeys("enter"),
-		key.WithHelp("enter", "view detail"),
+		key.WithHelp("enter", "open URL"),
 	),
 	Search: key.NewBinding(
 		key.WithKeys("s", "/"),
@@ -67,5 +71,13 @@ var keys = keyMap{
 	Quit: key.NewBinding(
 		key.WithKeys("q", "ctrl+c"),
 		key.WithHelp("q", "quit"),
+	),
+	ScrollDn: key.NewBinding(
+		key.WithKeys("l", "pgdown"),
+		key.WithHelp("l/pgdn", "scroll detail"),
+	),
+	ScrollUp: key.NewBinding(
+		key.WithKeys("h", "pgup"),
+		key.WithHelp("h/pgup", "scroll detail"),
 	),
 }

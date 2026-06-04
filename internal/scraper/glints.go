@@ -6,7 +6,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
 
+	"github.com/JohannesKaufmann/html-to-markdown/v2"
+	"github.com/PuerkitoBio/goquery"
 	"github.com/miku4j/find-j-word/config"
 	"github.com/miku4j/find-j-word/pkg/models"
 )
@@ -24,6 +28,26 @@ func NewGlints(cfg *config.Config) *GlintsScraper {
 }
 
 func (g *GlintsScraper) Name() string { return "glints" }
+
+func (g *GlintsScraper) newRequest(method, url string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequest(method, url, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36")
+	req.Header.Set("x-glints-country-code", g.cfg.CountryCode)
+	req.Header.Set("Accept-Language", "id")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	cookie := "session=" + g.cfg.SessionCookie
+	if g.cfg.DeviceID != "" {
+		cookie += "; device_id=" + g.cfg.DeviceID
+	}
+	if g.cfg.TrackingID != "" {
+		cookie += "; glints_tracking_id=" + g.cfg.TrackingID
+	}
+	req.Header.Set("Cookie", cookie)
+	return req, nil
+}
 
 func (g *GlintsScraper) Search(keyword string, page int) (*models.SearchResult, error) {
 	type input struct {
@@ -54,34 +78,22 @@ func (g *GlintsScraper) Search(keyword string, page int) (*models.SearchResult, 
 
 	body, _ := json.Marshal(payload)
 
-	req, err := http.NewRequest("POST", "https://glints.com/api/v2-alc/graphql?op=searchJobsV3", bytes.NewReader(body))
+	req, err := g.newRequest("POST", "https://glints.com/api/v2-alc/graphql?op=searchJobsV3", bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36")
-	req.Header.Set("x-glints-country-code", g.cfg.CountryCode)
+	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Origin", "https://glints.com")
 	ref := "https://glints.com/id/opportunities/jobs/explore?country=ID&locationId=dadb256b-8716-4fae-b7bf-f85d922d0df3&locationName=DI+Yogyakarta&lowestLocationLevel=2&sortBy=LATEST"
 	if keyword != "" {
 		ref += "&keyword=" + keyword
 	}
 	req.Header.Set("Referer", ref)
-	req.Header.Set("Accept", "*/*")
-	req.Header.Set("Accept-Language", "id")
 	req.Header.Set("Sec-Fetch-Dest", "empty")
 	req.Header.Set("Sec-Fetch-Mode", "cors")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
-
-	cookie := "session=" + g.cfg.SessionCookie
-	if g.cfg.DeviceID != "" {
-		cookie += "; device_id=" + g.cfg.DeviceID
-	}
-	if g.cfg.TrackingID != "" {
-		cookie += "; glints_tracking_id=" + g.cfg.TrackingID
-	}
-	req.Header.Set("Cookie", cookie)
 
 	resp, err := g.client.Do(req)
 	if err != nil {
@@ -120,6 +132,62 @@ func (g *GlintsScraper) Search(keyword string, page int) (*models.SearchResult, 
 	}
 
 	return result, nil
+}
+
+func slugify(s string) string {
+	s = strings.ToLower(s)
+	s = strings.ReplaceAll(s, " ", "-")
+	var out strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
+			out.WriteRune(r)
+		}
+	}
+	return out.String()
+}
+
+func (g *GlintsScraper) FetchJobDetail(job *models.Job) error {
+	slug := slugify(job.Title)
+	pageURL := fmt.Sprintf("https://glints.com/id/opportunities/jobs/%s/%s", url.PathEscape(slug), job.ID)
+
+	req, err := g.newRequest("GET", pageURL, nil)
+	if err != nil {
+		return fmt.Errorf("create detail request: %w", err)
+	}
+	req.Header.Set("Referer", "https://glints.com/id/opportunities/explore")
+
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("fetch detail page: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("detail page returned %d", resp.StatusCode)
+	}
+
+	doc, err := goquery.NewDocumentFromReader(resp.Body)
+	if err != nil {
+		return fmt.Errorf("parse detail HTML: %w", err)
+	}
+
+	descSel := doc.Find(`div[aria-label="Job Description"]`)
+	if descSel.Length() == 0 {
+		return fmt.Errorf("job description element not found")
+	}
+
+	descHTML, err := descSel.Html()
+	if err != nil {
+		return fmt.Errorf("get description HTML: %w", err)
+	}
+
+	markdown, err := htmltomarkdown.ConvertString(descHTML)
+	if err != nil {
+		return fmt.Errorf("convert HTML to markdown: %w", err)
+	}
+
+	job.DescriptionMarkdown = strings.TrimSpace(markdown)
+	return nil
 }
 
 type gqlJobWrapper struct {

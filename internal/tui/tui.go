@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
-	"sync"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -13,7 +12,6 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
-	glam "charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/miku4j/find-j-word/config"
@@ -26,12 +24,16 @@ type state int
 const (
 	stateLoading state = iota
 	stateBrowse
-	stateDetail
 )
 
 type searchResultMsg struct {
 	result *models.SearchResult
 	err    error
+}
+
+type detailFetchedMsg struct {
+	jobID string
+	err   error
 }
 
 type JobItem struct {
@@ -59,6 +61,10 @@ type model struct {
 	detailJob *models.Job
 	viewport  viewport.Model
 
+	detailCache    map[string]string
+	detailFetching bool
+	detailErr      string
+
 	spinner  spinner.Model
 	help     help.Model
 	loading  bool
@@ -67,14 +73,6 @@ type model struct {
 	width  int
 	height int
 }
-
-var glamRenderer = sync.OnceValue(func() *glam.TermRenderer {
-	r, err := glam.NewTermRenderer(glam.WithWordWrap(80))
-	if err != nil {
-		return nil
-	}
-	return r
-})
 
 func Run(cfg *config.Config) error {
 	m := initialModel(cfg)
@@ -107,7 +105,10 @@ func initialModel(cfg *config.Config) model {
 	inp.SetWidth(40)
 
 	vp := viewport.New()
-	vp.KeyMap = viewport.DefaultKeyMap()
+	km := viewport.DefaultKeyMap()
+	km.Up = key.NewBinding(key.WithKeys("h"))
+	km.Down = key.NewBinding(key.WithKeys("l"))
+	vp.KeyMap = km
 
 	s := spinner.New()
 	s.Style = lipgloss.NewStyle().Foreground(colPrimary)
@@ -116,15 +117,16 @@ func initialModel(cfg *config.Config) model {
 	h.ShowAll = false
 
 	return model{
-		state:    stateLoading,
-		cfg:      cfg,
-		page:     1,
-		list:     l,
-		input:    inp,
-		viewport: vp,
-		spinner:  s,
-		help:     h,
-		loading:  true,
+		state:       stateLoading,
+		cfg:         cfg,
+		page:        1,
+		list:        l,
+		input:       inp,
+		viewport:    vp,
+		detailCache: make(map[string]string),
+		spinner:     s,
+		help:        h,
+		loading:     true,
 	}
 }
 
@@ -140,6 +142,27 @@ func (m *model) loadJobs() tea.Cmd {
 	}
 }
 
+func (m *model) fetchDetail(job *models.Job) tea.Cmd {
+	if job == nil {
+		return nil
+	}
+	if _, ok := m.detailCache[job.ID]; ok {
+		m.refreshView(job)
+		return nil
+	}
+	m.detailFetching = true
+	s := scraper.NewGlints(m.cfg)
+	return func() tea.Msg {
+		err := s.FetchJobDetail(job)
+		return detailFetchedMsg{jobID: job.ID, err: err}
+	}
+}
+
+func (m *model) refreshView(job *models.Job) {
+	m.viewport.SetContent(renderFull(job))
+	m.viewport.GotoTop()
+}
+
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -147,8 +170,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 		setWidths(msg.Width)
 		m.list.SetSize(leftWidth-2, msg.Height-5)
-		m.viewport.SetWidth(rightWidth)
-		m.viewport.SetHeight(msg.Height - 4)
+		m.viewport.SetWidth(rightWidth - 2)
+		m.viewport.SetHeight(msg.Height - 7)
 		m.input.SetWidth(msg.Width - 20)
 		m.help.SetWidth(msg.Width)
 
@@ -166,8 +189,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.list.SetItems(m.items)
 		m.list.Select(0)
-		m.updateDetail()
+		cmd := m.updateDetail()
 		m.state = stateBrowse
+		return m, cmd
+
+	case detailFetchedMsg:
+		m.detailFetching = false
+		m.detailErr = ""
+		if msg.err != nil {
+			m.detailErr = msg.err.Error()
+			return m, nil
+		}
+		if sel, ok := m.list.SelectedItem().(JobItem); ok && sel.Job.ID == msg.jobID {
+			m.detailCache[msg.jobID] = sel.Job.DescriptionMarkdown
+			m.detailJob = sel.Job
+			m.refreshView(sel.Job)
+		}
 
 	case spinner.TickMsg:
 		if m.loading {
@@ -181,49 +218,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.state == stateLoading {
 			return m, nil
 		}
+
+		if m.showHelp {
+			switch {
+			case key.Matches(msg, keys.Help), key.Matches(msg, keys.Back):
+				m.showHelp = false
+				return m, nil
+			}
+			return m, nil
+		}
+
 		switch {
 		case key.Matches(msg, keys.Quit):
 			return m, tea.Quit
 		case key.Matches(msg, keys.Help):
 			m.showHelp = !m.showHelp
 			return m, nil
-		case key.Matches(msg, keys.Back):
-			if m.showHelp {
-				m.showHelp = false
-				return m, nil
-			}
 		}
 
-		if m.showHelp {
-			return m, nil
-		}
-
-		if m.state == stateDetail {
-			return m.updateDetailMsg(msg)
-		}
 		return m.updateBrowseMsg(msg)
 	}
 
 	return m, nil
-}
-
-func (m model) updateDetailMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
-		switch {
-		case key.Matches(msg, keys.Back):
-			m.state = stateBrowse
-			return m, nil
-		case key.Matches(msg, keys.Open):
-			if m.detailJob != nil {
-				openURL(m.detailJob.URL)
-			}
-			return m, nil
-		}
-	}
-	var cmd tea.Cmd
-	m.viewport, cmd = m.viewport.Update(msg)
-	return m, cmd
 }
 
 func (m model) updateBrowseMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -269,36 +285,40 @@ func (m model) updateBrowseMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.loading = true
 				return m, m.loadJobs()
 			}
-		case key.Matches(msg, keys.Enter):
-			if sel, ok := m.list.SelectedItem().(JobItem); ok {
-				m.detailJob = sel.Job
-				m.viewport.SetContent(renderDetail(sel.Job))
-				m.viewport.GotoTop()
-				m.state = stateDetail
-			}
-			return m, nil
-		case key.Matches(msg, keys.Open):
+		case key.Matches(msg, keys.Enter), key.Matches(msg, keys.Open):
 			if sel, ok := m.list.SelectedItem().(JobItem); ok {
 				openURL(sel.Job.URL)
 			}
+			return m, nil
+		case key.Matches(msg, keys.ScrollUp), key.Matches(msg, keys.ScrollDn):
+			m.viewport, _ = m.viewport.Update(msg)
 			return m, nil
 		}
 	}
 
 	var cmd tea.Cmd
 	m.list, cmd = m.list.Update(msg)
+
+	m.viewport, _ = m.viewport.Update(msg)
+
 	if m.state == stateBrowse {
-		m.updateDetail()
+		cmd = tea.Batch(cmd, m.updateDetail())
 	}
 	return m, cmd
 }
 
-func (m *model) updateDetail() {
+func (m *model) updateDetail() tea.Cmd {
 	if sel, ok := m.list.SelectedItem().(JobItem); ok {
+		if m.detailJob != nil && m.detailJob.ID == sel.Job.ID {
+			return nil
+		}
 		m.detailJob = sel.Job
-	} else {
-		m.detailJob = nil
+		m.detailErr = ""
+		return m.fetchDetail(sel.Job)
 	}
+	m.detailJob = nil
+	m.detailErr = ""
+	return nil
 }
 
 func (m model) View() tea.View {
@@ -307,8 +327,6 @@ func (m model) View() tea.View {
 		return tea.View{Content: m.loadingString(), AltScreen: true}
 	case stateBrowse:
 		return tea.View{Content: m.browseString(), AltScreen: true}
-	case stateDetail:
-		return tea.View{Content: m.detailString(), AltScreen: true}
 	}
 	return tea.View{Content: "", AltScreen: true}
 }
@@ -351,11 +369,10 @@ func (m model) browseString() string {
 func (m model) helpOverlay() string {
 	s := `Keybindings
 
-  j/↓     next job      s  /     search
-  k/↑     previous job  enter    view detail
-  n       next page     p        previous page
-  o       open URL      esc      back
-  ?       toggle help   q        quit
+  j/k/↓/↑  navigate list       enter/o  open URL
+  h/l/pgdn scroll detail       s        search
+  n/p      next/prev page      esc      back
+  ?        toggle help         q        quit
 
 Press ? or esc to close`
 	box := helpBox.Render(s)
@@ -366,7 +383,17 @@ func (m model) detailPane() string {
 	if m.detailJob == nil {
 		return ""
 	}
-	return detailSummary(m.detailJob)
+	if m.detailErr != "" {
+		return detailLabel.Render("Detail error: " + m.detailErr)
+	}
+	if m.detailFetching {
+		return detailLabel.Render("Loading detail...")
+	}
+	vp := m.viewport.View()
+	if vp == "" {
+		return detailLabel.Render("Select a job to view details")
+	}
+	return vp
 }
 
 func (m model) statusBar() string {
@@ -385,50 +412,19 @@ func (m model) statusBar() string {
 	return statusStyle.Render(b.String())
 }
 
-func (m model) detailString() string {
-	if m.showHelp {
-		return m.helpOverlay()
+func cleanDesc(md string) string {
+	lines := strings.Split(md, "\n")
+	for i, l := range lines {
+		l = strings.TrimPrefix(l, "## ")
+		if strings.HasPrefix(l, "- ") {
+			l = "· " + l[2:]
+		}
+		lines[i] = l
 	}
-	if m.detailJob == nil {
-		return m.browseString()
-	}
-	var b strings.Builder
-	b.WriteString(headerStyle.Render(" esc: Back  [o] Open in browser") + "\n")
-	b.WriteString(m.viewport.View())
-	return b.String()
+	return strings.Join(lines, "\n")
 }
 
-func detailSummary(job *models.Job) string {
-	var b strings.Builder
-	b.WriteString(detailTitle.Render(job.Title) + "\n")
-	b.WriteString(detailValue.Render(job.CompanyName) + "\n\n")
-
-	writeField(&b, "Type", job.Type)
-	writeField(&b, "Arrangement", job.WorkArrangement)
-	writeField(&b, "Location", job.LocationName)
-	writeField(&b, "Salary", job.SalaryRange())
-	if job.ExperienceMin > 0 || job.ExperienceMax > 0 {
-		writeField(&b, "Experience", fmt.Sprintf("%d - %d years", job.ExperienceMin, job.ExperienceMax))
-	}
-
-	if len(job.Skills) > 0 {
-		b.WriteString(detailSection.Render("Skills") + "\n")
-		max := 5
-		if len(job.Skills) < max {
-			max = len(job.Skills)
-		}
-		for _, s := range job.Skills[:max] {
-			b.WriteString(detailSkill.Render("· " + s) + "\n")
-		}
-		if len(job.Skills) > max {
-			b.WriteString(detailSkill.Render(fmt.Sprintf("· +%d more", len(job.Skills)-max)))
-		}
-	}
-
-	return b.String()
-}
-
-func detailFull(job *models.Job) string {
+func renderFull(job *models.Job) string {
 	var b strings.Builder
 	b.WriteString(detailTitle.Render(job.Title) + "\n")
 	b.WriteString(detailValue.Render(job.CompanyName) + "\n\n")
@@ -458,11 +454,19 @@ func detailFull(job *models.Job) string {
 		writeField(&b, "Applied", "Yes")
 	}
 
+	b.WriteString("\n" + strings.Repeat("─", 40) + "\n")
+
 	if len(job.Skills) > 0 {
 		b.WriteString(detailSection.Render("Skills") + "\n")
 		for _, s := range job.Skills {
 			b.WriteString(detailSkill.Render("· " + s) + "\n")
 		}
+	}
+
+	if job.DescriptionMarkdown != "" {
+		b.WriteString(detailSection.Render("Description") + "\n")
+		desc := cleanDesc(job.DescriptionMarkdown)
+		b.WriteString(detailValue.Render(desc) + "\n")
 	}
 
 	b.WriteString("\n" + strings.Repeat("─", 40) + "\n")
@@ -479,62 +483,6 @@ func writeField(b *strings.Builder, label, value string) {
 	b.WriteString(detailLabel.Render(label))
 	b.WriteString(detailValue.Render(value))
 	b.WriteString("\n")
-}
-
-func renderDetail(job *models.Job) string {
-	md := detailMarkdown(job)
-	r := glamRenderer()
-	if r == nil {
-		return detailFull(job)
-	}
-	out, err := r.Render(md)
-	if err != nil {
-		return detailFull(job)
-	}
-	return out
-}
-
-func detailMarkdown(job *models.Job) string {
-	var b strings.Builder
-	b.WriteString(fmt.Sprintf("# %s\n", job.Title))
-	b.WriteString(fmt.Sprintf("**%s**\n\n", job.CompanyName))
-
-	b.WriteString("| | |\n|---|---|\n")
-	writeMDLine(&b, "Type", job.Type)
-	writeMDLine(&b, "Arrangement", job.WorkArrangement)
-	writeMDLine(&b, "Location", job.LocationName)
-	writeMDLine(&b, "Salary", job.SalaryRange())
-	if job.ExperienceMin > 0 || job.ExperienceMax > 0 {
-		writeMDLine(&b, "Experience", fmt.Sprintf("%d - %d years", job.ExperienceMin, job.ExperienceMax))
-	}
-	writeMDLine(&b, "Education", job.EducationLevel)
-	if len(job.CreatedAt) >= 10 {
-		writeMDLine(&b, "Posted", job.CreatedAt[:10])
-	}
-	if job.CreatedAt != job.UpdatedAt && len(job.UpdatedAt) >= 10 {
-		writeMDLine(&b, "Updated", job.UpdatedAt[:10])
-	}
-
-	if job.IsHot {
-		writeMDLine(&b, "Hot", "Yes")
-	}
-
-	if len(job.Skills) > 0 {
-		b.WriteString("\n## Skills\n")
-		for _, s := range job.Skills {
-			b.WriteString(fmt.Sprintf("- %s\n", s))
-		}
-	}
-
-	b.WriteString(fmt.Sprintf("\n---\n[Open in browser](%s)\n", job.URL))
-	return b.String()
-}
-
-func writeMDLine(b *strings.Builder, label, value string) {
-	if value == "" || value == "0" || value == "-" {
-		return
-	}
-	b.WriteString(fmt.Sprintf("| %s | %s |\n", label, value))
 }
 
 func openURL(url string) {
