@@ -539,6 +539,7 @@ func writeMDLine(b *strings.Builder, label, value string) {
 
 func openURL(url string) {
 	cmds := [][]string{
+		{"cmd.exe", "/c", "start", "", url},
 		{"xdg-open", url},
 		{"gio", "open", url},
 		{"sensible-browser", url},
