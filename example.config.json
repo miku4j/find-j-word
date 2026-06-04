@@ -1,0 +1,7 @@
+{
+    "session_cookie": "your-session-cookie-value",
+    "device_id": "your-device-id",
+    "glints_tracking_id": "your-tracking-id",
+    "country_code": "ID",
+    "location_ids": ["dadb256b-8716-4fae-b7bf-f85d922d0df3"]
+}

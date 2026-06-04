@@ -17,10 +17,12 @@ Create a fast, keyboard-driven Terminal User Interface (TUI) to aggregate job li
 1. [x] **Research Phase:**
     - Identify internal JSON/GraphQL endpoints for Glints and Jobstreet.
     - Test cookie injection via `curl` or simple Go script.
-2. [ ] **Scraper Engine:**
-    - Define `Scraper` interface.
-    - Implement `GlintsScraper`.
-    - Implement `JobstreetScraper`.
+2. [~] **Scraper Engine:**
+    - [x] Define `Scraper` interface.
+    - [x] Implement `GlintsScraper` (GraphQL POST to Glints API).
+    - [ ] Implement `JobstreetScraper`.
+    - [x] CLI `search` command with `-k`, `-p`, `-o`, `-s` flags.
+    - [x] Cookie auth via config file.
 3. [ ] **TUI Implementation:**
     - Basic list view of jobs.
     - Search input model.
@@ -38,9 +40,16 @@ Create a fast, keyboard-driven Terminal User Interface (TUI) to aggregate job li
 - Prioritize API/JSON endpoints over HTML parsing for stability.
 - Jobstreet/SEEK uses a robust GraphQL API.
 - Glints uses a mix of HTML and `/api/graphql`.
+- Go project scaffolded at `github.com/miku4j/find-j-word`.
+- Glints scraper uses direct GraphQL POST to `https://glints.com/api/v2-alc/graphql?op=searchJobsV3`.
+- CLI `search` command supports `-k` (keyword), `-p` (page), `-o` (output: table/json), `-s` (source: glints/all).
+- Config loaded from `~/.config/find-j-word/config.json`.
+- Cookie authentication confirmed working (`isAuthenticated: true` in response).
+- Job model fields mapped from nested GraphQL response.
+- SQLite and Bubble Tea not yet added.
 
 ### Architectural Decisions
-- **Scraper Interface**: `Search(keyword string, filters map[string]string) ([]Job, error)`
+- **Scraper Interface**: `Search(keyword string, page int) ([]Job, error)` — filters (location, country) handled via Config struct.
 - **Job Model**: Includes `ID`, `Source`, `Title`, `Company`, `Location`, `Salary`, `URL`, `Description`, `Status` (new/seen/applied/ignored).
 - **Storage**: SQLite for persistence. Unique key: `Source + ExternalID/URL`.
 - **TUI**: Split view (List on left/top, Details on right/bottom). Vim-like keys (`j/k` nav, `s` search, `o` open, `a` mark applied).
