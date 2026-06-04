@@ -89,6 +89,13 @@ var (
 			Foreground(colDim).
 			Padding(0, 0, 0, 1)
 
+	// Help overlay
+	helpBox = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(colPrimary).
+			Padding(1, 2).
+			Width(44)
+
 	// Error
 	errStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("#EF4444")).

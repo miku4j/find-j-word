@@ -28,8 +28,8 @@ Create a fast, keyboard-driven Terminal User Interface (TUI) to aggregate job li
     - [x] Search input model (overlay).
     - [x] Job detail view (full screen, scrollable).
     - [x] Navigation (Vim-like keys: j/k/n/p/s/o/esc/q).
-    - [ ] Help overlay (? key).
-    - [ ] Markdown rendering via glamour.
+    - [x] Help overlay (? key).
+    - [x] Markdown rendering via glamour.
 4. [ ] **Persistence:**
     - SQLite schema for jobs.
     - "Mark as read/seen" functionality.

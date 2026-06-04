@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -12,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	glam "charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/miku4j/find-j-word/config"
@@ -57,13 +59,22 @@ type model struct {
 	detailJob *models.Job
 	viewport  viewport.Model
 
-	spinner spinner.Model
-	help    help.Model
-	loading bool
+	spinner  spinner.Model
+	help     help.Model
+	loading  bool
+	showHelp bool
 
 	width  int
 	height int
 }
+
+var glamRenderer = sync.OnceValue(func() *glam.TermRenderer {
+	r, err := glam.NewTermRenderer(glam.WithWordWrap(80))
+	if err != nil {
+		return nil
+	}
+	return r
+})
 
 func Run(cfg *config.Config) error {
 	m := initialModel(cfg)
@@ -174,7 +185,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, keys.Quit):
 			return m, tea.Quit
 		case key.Matches(msg, keys.Help):
-			m.help.ShowAll = !m.help.ShowAll
+			m.showHelp = !m.showHelp
+			return m, nil
+		case key.Matches(msg, keys.Back):
+			if m.showHelp {
+				m.showHelp = false
+				return m, nil
+			}
+		}
+
+		if m.showHelp {
 			return m, nil
 		}
 
@@ -252,7 +272,7 @@ func (m model) updateBrowseMsg(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, keys.Enter):
 			if sel, ok := m.list.SelectedItem().(JobItem); ok {
 				m.detailJob = sel.Job
-				m.viewport.SetContent(detailFull(sel.Job))
+				m.viewport.SetContent(renderDetail(sel.Job))
 				m.viewport.GotoTop()
 				m.state = stateDetail
 			}
@@ -302,6 +322,10 @@ func (m model) loadingString() string {
 }
 
 func (m model) browseString() string {
+	if m.showHelp {
+		return m.helpOverlay()
+	}
+
 	var b strings.Builder
 
 	if m.searchIn {
@@ -322,6 +346,20 @@ func (m model) browseString() string {
 	b.WriteString(m.help.View(keys))
 
 	return b.String()
+}
+
+func (m model) helpOverlay() string {
+	s := `Keybindings
+
+  j/↓     next job      s  /     search
+  k/↑     previous job  enter    view detail
+  n       next page     p        previous page
+  o       open URL      esc      back
+  ?       toggle help   q        quit
+
+Press ? or esc to close`
+	box := helpBox.Render(s)
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
 }
 
 func (m model) detailPane() string {
@@ -348,6 +386,9 @@ func (m model) statusBar() string {
 }
 
 func (m model) detailString() string {
+	if m.showHelp {
+		return m.helpOverlay()
+	}
 	if m.detailJob == nil {
 		return m.browseString()
 	}
@@ -438,6 +479,62 @@ func writeField(b *strings.Builder, label, value string) {
 	b.WriteString(detailLabel.Render(label))
 	b.WriteString(detailValue.Render(value))
 	b.WriteString("\n")
+}
+
+func renderDetail(job *models.Job) string {
+	md := detailMarkdown(job)
+	r := glamRenderer()
+	if r == nil {
+		return detailFull(job)
+	}
+	out, err := r.Render(md)
+	if err != nil {
+		return detailFull(job)
+	}
+	return out
+}
+
+func detailMarkdown(job *models.Job) string {
+	var b strings.Builder
+	b.WriteString(fmt.Sprintf("# %s\n", job.Title))
+	b.WriteString(fmt.Sprintf("**%s**\n\n", job.CompanyName))
+
+	b.WriteString("| | |\n|---|---|\n")
+	writeMDLine(&b, "Type", job.Type)
+	writeMDLine(&b, "Arrangement", job.WorkArrangement)
+	writeMDLine(&b, "Location", job.LocationName)
+	writeMDLine(&b, "Salary", job.SalaryRange())
+	if job.ExperienceMin > 0 || job.ExperienceMax > 0 {
+		writeMDLine(&b, "Experience", fmt.Sprintf("%d - %d years", job.ExperienceMin, job.ExperienceMax))
+	}
+	writeMDLine(&b, "Education", job.EducationLevel)
+	if len(job.CreatedAt) >= 10 {
+		writeMDLine(&b, "Posted", job.CreatedAt[:10])
+	}
+	if job.CreatedAt != job.UpdatedAt && len(job.UpdatedAt) >= 10 {
+		writeMDLine(&b, "Updated", job.UpdatedAt[:10])
+	}
+
+	if job.IsHot {
+		writeMDLine(&b, "Hot", "Yes")
+	}
+
+	if len(job.Skills) > 0 {
+		b.WriteString("\n## Skills\n")
+		for _, s := range job.Skills {
+			b.WriteString(fmt.Sprintf("- %s\n", s))
+		}
+	}
+
+	b.WriteString(fmt.Sprintf("\n---\n[Open in browser](%s)\n", job.URL))
+	return b.String()
+}
+
+func writeMDLine(b *strings.Builder, label, value string) {
+	if value == "" || value == "0" || value == "-" {
+		return
+	}
+	b.WriteString(fmt.Sprintf("| %s | %s |\n", label, value))
 }
 
 func openURL(url string) {
