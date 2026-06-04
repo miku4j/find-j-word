@@ -9,6 +9,7 @@ import (
 
 	"github.com/miku4j/find-j-word/config"
 	"github.com/miku4j/find-j-word/internal/scraper"
+	"github.com/miku4j/find-j-word/internal/tui"
 	"github.com/miku4j/find-j-word/pkg/models"
 )
 
@@ -33,8 +34,16 @@ Flags:
 	searchCmd.Bool("help", false, "show help")
 
 	if len(os.Args) < 2 {
-		flag.Usage()
-		os.Exit(1)
+		cfg, err := config.Load()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		if err := tui.Run(cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	if os.Args[1] == "--help" || os.Args[1] == "-h" {

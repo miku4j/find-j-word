@@ -10,7 +10,7 @@ Create a fast, keyboard-driven Terminal User Interface (TUI) to aggregate job li
 ## Tech Stack
 - **Language:** Go
 - **TUI Framework:** [Bubble Tea](https://github.com/charmbracelet/bubbletea)
-- **Scraping:** [Colly](https://github.com/gocolly/colly) (HTTP) or standard `net/http` for API calls.
+- **Scraping:** `net/http` for API calls (no HTML parsing).
 - **Database:** SQLite (CGO-free via `modernc.org/sqlite`) for tracking seen/applied jobs.
 
 ## Roadmap
@@ -23,11 +23,13 @@ Create a fast, keyboard-driven Terminal User Interface (TUI) to aggregate job li
     - [ ] Implement `JobstreetScraper`.
     - [x] CLI `search` command with `-k`, `-p`, `-o`, `-s` flags.
     - [x] Cookie auth via config file.
-3. [ ] **TUI Implementation:**
-    - Basic list view of jobs.
-    - Search input model.
-    - Job detail view (Markdown rendering).
-    - Navigation (Vim-like keys).
+3. [~] **TUI Implementation:**
+    - [x] Basic list view of jobs (split panel).
+    - [x] Search input model (overlay).
+    - [x] Job detail view (full screen, scrollable).
+    - [x] Navigation (Vim-like keys: j/k/n/p/s/o/esc/q).
+    - [ ] Help overlay (? key).
+    - [ ] Markdown rendering via glamour.
 4. [ ] **Persistence:**
     - SQLite schema for jobs.
     - "Mark as read/seen" functionality.
@@ -48,7 +50,9 @@ Create a fast, keyboard-driven Terminal User Interface (TUI) to aggregate job li
 - Config loaded from `~/.config/find-j-word/config.json` (session_cookie, device_id, glints_tracking_id, country_code, location_ids).
 - Cookie authentication confirmed working (`isAuthenticated: true` in response).
 - Job model fields mapped from nested GraphQL response.
-- SQLite and Bubble Tea not yet added.
+- Bubble Tea v2 TUI implemented (no subcommand = TUI mode, `search` subcommand = CLI).
+- TUI features: loading spinner, split-pane browse, search overlay, full-screen detail, page navigation, xdg-open integration.
+- SQLite not yet added.
 
 ### Architectural Decisions
 - **Scraper Interface**: `Search(keyword string, page int) ([]Job, error)` — filters (location, country) handled via Config struct.
