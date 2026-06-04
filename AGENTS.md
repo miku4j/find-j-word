@@ -42,8 +42,10 @@ Create a fast, keyboard-driven Terminal User Interface (TUI) to aggregate job li
 - Glints uses a mix of HTML and `/api/graphql`.
 - Go project scaffolded at `github.com/miku4j/find-j-word`.
 - Glints scraper uses direct GraphQL POST to `https://glints.com/api/v2-alc/graphql?op=searchJobsV3`.
+- GraphQL takes single `data: JobSearchConditionInput!` argument; keyword search via `SearchTerm` field inside input.
+- Query uses GraphQL fragments for company, salary, location, city, country fields.
 - CLI `search` command supports `-k` (keyword), `-p` (page), `-o` (output: table/json), `-s` (source: glints/all).
-- Config loaded from `~/.config/find-j-word/config.json`.
+- Config loaded from `~/.config/find-j-word/config.json` (session_cookie, device_id, glints_tracking_id, country_code, location_ids).
 - Cookie authentication confirmed working (`isAuthenticated: true` in response).
 - Job model fields mapped from nested GraphQL response.
 - SQLite and Bubble Tea not yet added.

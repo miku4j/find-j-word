@@ -1,128 +1,130 @@
 package scraper
 
-const glintsSearchQuery = `query searchJobsV3(
-  $CountryCode: String
-  $LocationIds: [UUID!]
-  $page: Int
-  $pageSize: Int
-  $includeExternalJobs: Boolean
-  $keyword: String
-) {
-  searchJobsV3(
-    countryCode: $CountryCode
-    locationIds: $LocationIds
-    paging: {page: $page, pageSize: $pageSize}
-    includeExternalJobs: $includeExternalJobs
-    keyword: $keyword
-  ) {
-    __typename
-    expInfo
-    hasMore
-    jobsCount
+const glintsSearchQuery = `query searchJobsV3($data: JobSearchConditionInput!) {
+  searchJobsV3(data: $data) {
     jobsInPage {
-      __typename
       id
       title
-      city
-      citySubDivision
-      createdAt
-      educationLevel
-      fraudReportFlag
-      isApplied
-      isHot
-      jobSource
-      maxYearsOfExperience
-      minYearsOfExperience
-      shouldShowSalary
-      source
-      status
-      traceInfo
-      type
-      updatedAt
       workArrangementOption
+      status
+      createdAt
+      updatedAt
+      isHot
+      isApplied
+      shouldShowSalary
+      educationLevel
+      type
+      fraudReportFlag
       company {
-        __typename
+        ...CompanyFields
+      }
+      citySubDivision {
         id
-        brandName
-        isVIP
-        logo
         name
-        status
-        IndustryId
-        industry {
-          __typename
-          id
-          name
-        }
-        verificationTier {
-          __typename
-          type
-          userName
-        }
+      }
+      city {
+        ...CityFields
       }
       country {
-        __typename
-        code
-        name
-      }
-      hierarchicalJobCategory {
-        __typename
-        id
-        level
-        name
-        children
-        parents {
-          __typename
-          id
-          level
-          name
-        }
-      }
-      location {
-        __typename
-        id
-        level
-        name
-        slug
-        formattedName
-        administrativeLevelName
-        latitude
-        longitude
-        parents {
-          __typename
-          id
-          level
-          name
-          slug
-          formattedName
-          administrativeLevelName
-          CountryCode
-          parents {
-            __typename
-            level
-            slug
-            formattedName
-          }
-        }
+        ...CountryFields
       }
       salaries {
-        __typename
-        id
-        minAmount
-        maxAmount
-        CurrencyCode
-        salaryMode
-        salaryType
+        ...SalaryFields
       }
-      skills {
-        __typename
-        mustHave
-        skill {
-          __typename
+      location {
+        ...LocationFields
+      }
+      minYearsOfExperience
+      maxYearsOfExperience
+      source
+      jobSource
+      hierarchicalJobCategory {
+        id
+        level
+        name
+        children {
+          name
+          level
           id
+        }
+        parents {
+          id
+          level
           name
         }
       }
+      skills {
+        skill {
+          id
+          name
+        }
+        mustHave
+      }
+      traceInfo
+    }
+    expInfo
+    hasMore
+  }
+}
+
+fragment CompanyFields on Company {
+  id
+  name
+  brandName
+  logo
+  status
+  isVIP
+  IndustryId
+  industry {
+    id
+    name
+  }
+  verificationTier {
+    type
+    userName
+  }
+}
+
+fragment CityFields on City {
+  id
+  name
+}
+
+fragment CountryFields on Country {
+  code
+  name
+}
+
+fragment SalaryFields on JobSalary {
+  id
+  salaryType
+  salaryMode
+  maxAmount
+  minAmount
+  CurrencyCode
+}
+
+fragment LocationFields on HierarchicalLocation {
+  id
+  name
+  administrativeLevelName
+  formattedName
+  level
+  slug
+  latitude
+  longitude
+  parents {
+    id
+    name
+    administrativeLevelName
+    formattedName
+    level
+    slug
+    CountryCode: countryCode
+    parents {
+      level
+      formattedName
+      slug
     }
   }
 }`

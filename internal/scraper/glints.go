@@ -26,22 +26,31 @@ func NewGlints(cfg *config.Config) *GlintsScraper {
 func (g *GlintsScraper) Name() string { return "glints" }
 
 func (g *GlintsScraper) Search(keyword string, page int) (*models.SearchResult, error) {
-	vars := map[string]any{
-		"CountryCode":         g.cfg.CountryCode,
-		"LocationIds":         g.cfg.LocationIDs,
-		"pageSize":            30,
-		"page":                page,
-		"includeExternalJobs": false,
+	type input struct {
+		SearchTerm          string   `json:"SearchTerm,omitempty"`
+		CountryCode         string   `json:"CountryCode"`
+		LocationIds         []string `json:"LocationIds"`
+		PageSize            int      `json:"pageSize"`
+		Page                int      `json:"page"`
+		IncludeExternalJobs bool     `json:"includeExternalJobs"`
 	}
 
-	if keyword != "" {
-		vars["keyword"] = keyword
+	payload := map[string]any{
+		"operationName": "searchJobsV3",
+		"variables": map[string]any{
+			"data": input{
+				SearchTerm:          keyword,
+				CountryCode:         g.cfg.CountryCode,
+				LocationIds:         g.cfg.LocationIDs,
+				PageSize:            30,
+				Page:                page,
+				IncludeExternalJobs: true,
+			},
+		},
+		"query": glintsSearchQuery,
 	}
 
-	body, _ := json.Marshal(map[string]any{
-		"query":     glintsSearchQuery,
-		"variables": vars,
-	})
+	body, _ := json.Marshal(payload)
 
 	req, err := http.NewRequest("POST", "https://glints.com/api/v2-alc/graphql?op=searchJobsV3", bytes.NewReader(body))
 	if err != nil {
@@ -49,10 +58,21 @@ func (g *GlintsScraper) Search(keyword string, page int) (*models.SearchResult, 
 	}
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36")
 	req.Header.Set("x-glints-country-code", g.cfg.CountryCode)
+	req.Header.Set("Origin", "https://glints.com")
+	ref := "https://glints.com/id/opportunities/jobs/explore?country=ID&locationId=dadb256b-8716-4fae-b7bf-f85d922d0df3&locationName=DI+Yogyakarta&lowestLocationLevel=2"
+	if keyword != "" {
+		ref += "&keyword=" + keyword
+	}
+	req.Header.Set("Referer", ref)
+	req.Header.Set("Accept", "*/*")
+	req.Header.Set("Accept-Language", "id")
+	req.Header.Set("Sec-Fetch-Dest", "empty")
+	req.Header.Set("Sec-Fetch-Mode", "cors")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
 
-	cookie := g.cfg.SessionCookie
+	cookie := "session=" + g.cfg.SessionCookie
 	if g.cfg.DeviceID != "" {
 		cookie += "; device_id=" + g.cfg.DeviceID
 	}
@@ -120,8 +140,18 @@ type gqlJobWrapper struct {
 	ShouldShowSalary    bool            `json:"shouldShowSalary"`
 	JobSource           string          `json:"jobSource"`
 	Source              string          `json:"source"`
-	City                *string         `json:"city"`
-	CitySubDivision     *string         `json:"citySubDivision"`
+	City                *gqlCity        `json:"city"`
+	CitySubDivision     *gqlCitySub     `json:"citySubDivision"`
+}
+
+type gqlCity struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type gqlCitySub struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type gqlCompany struct {
@@ -156,7 +186,7 @@ type gqlSalary struct {
 }
 
 type gqlSkill struct {
-	MustHave bool       `json:"mustHave"`
+	MustHave bool           `json:"mustHave"`
 	Skill    gqlSkillDetail `json:"skill"`
 }
 
@@ -203,13 +233,11 @@ func (w *gqlJobWrapper) toModel() *models.Job {
 		}
 	}
 
-	if w.City != nil {
-		j.City = *w.City
+	if w.City != nil && w.City.Name != "" {
+		j.City = w.City.Name
 	}
-	if w.CitySubDivision != nil {
-		if j.City == "" {
-			j.City = *w.CitySubDivision
-		}
+	if w.CitySubDivision != nil && w.CitySubDivision.Name != "" && j.City == "" {
+		j.City = w.CitySubDivision.Name
 	}
 
 	return j

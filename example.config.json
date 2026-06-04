@@ -1,5 +1,5 @@
 {
-    "session_cookie": "your-session-cookie-value",
+    "session_cookie": "your-session-token-value",
     "device_id": "your-device-id",
     "glints_tracking_id": "your-tracking-id",
     "country_code": "ID",
